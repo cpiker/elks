@@ -9,10 +9,13 @@
  * https://www.seasip.info/VintagePC/index.html
  *
  *     I/O          VidBase  VidLen       Notes
- * MDA: 0x3B0-0x3BB 0xB0000  4k  (0x1000)
- * CGA: 0x3D0-0x3DC 0xB8000  16k (0x4000) note: Address not fully decoded, fb is also at 0xBC000
- * EGA: 0x3C0-0x3CF ???????  ?????
- * VGA: ?????
+ * MDA: 0x3B0-0x3BF 0xB0000  4k  ( 0x1000)
+ * HRC: 0x3BF
+ * CGA: 0x3D0-0x3DC 0xB8000  16k ( 0x4000) note: Address not fully decoded, fb is also at 0xBC000
+ * EGA: 0x3C0-0x3CF 0xB0000  4K  ( 0x1000) Monochrome Text Mode
+ *                  0xB8000  16K ( 0x4000) CGA Text
+ *                  0xA0000
+ * VGA: 0x3C0-0x3CF 
  */
 
 #define CRTC_INDX 0x0
