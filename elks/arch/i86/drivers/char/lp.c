@@ -80,10 +80,15 @@ lp_char_polled(unsigned char c, struct lp_info *lpp)
     return 0;
 }
 
+/*
+ * Blocks until all bytes are sent, the printer reports an error, or a signal
+ * arrives. A full printer buffer can take a second or more to drain, so being
+ * busy is not an error and there is no overall time limit. Giving up early
+ * would return a short count, which programs like cat treat as a failure.
+ */
 static size_t
 lp_write(struct inode *inode, struct file *file, char *buf, size_t count)
 {
-    jiff_t timeout = jiffies() + LP_TIME_WAIT;
     unsigned short target;
     struct lp_info *lpp;
     size_t retval;
@@ -100,29 +105,39 @@ lp_write(struct inode *inode, struct file *file, char *buf, size_t count)
             buf++;
             chrsp++;
             continue;
-        } else {
-            /* printer timed out */
-            status = LP_STATUS(lpp);
-
-            if (status & LP_POUTPA) {
-                printk("lp%d out of paper\n", target);
-                retval = -ENOSPC;
-            } else if (!(status & LP_PSELECD)) {
-                printk("lp%d off-line\n", target);
-                retval = -EIO;
-            } else if (!(status & LP_PERRORP)) {
-                printk("lp%d printer error\n", target);
-                retval = -EFAULT;
-            } else if (time_after(jiffies(), timeout)) {
-                debug_lp("lp%d: timeout %d<%d\n", target, chrsp, count);
-                retval = 0;
-            } else {
-                continue;
-            }
-
-            return chrsp ? chrsp : retval;
         }
 
+        /* printer didn't take the byte, find out why */
+        status = LP_STATUS(lpp);
+
+        if (status & LP_POUTPA) {
+            printk("lp%d out of paper\n", target);
+            retval = -ENOSPC;
+        } else if (!(status & LP_PSELECD)) {
+            printk("lp%d off-line\n", target);
+            retval = -EIO;
+        } else if (!(status & LP_PERRORP)) {
+            printk("lp%d printer error\n", target);
+            retval = -EFAULT;
+        } else if (current->signal) {
+            /* Required: schedule() won't sleep with a signal pending, so
+             * without this check Ctrl-C could not break the loop.
+             */
+            retval = -EINTR;
+        } else {
+            /* Just busy, most likely a full buffer. Sleep instead of
+             * spinning, since no other process can run while we are in the
+             * kernel. This driver polls, so only the timeout or a signal
+             * will wake us.
+             */
+            current->state = TASK_INTERRUPTIBLE;
+            current->timeout = jiffies() + LP_TIME_WAIT;
+            schedule();
+            current->timeout = 0;
+            continue;
+        }
+
+        return chrsp ? chrsp : retval;
     }
     return chrsp;
 }
